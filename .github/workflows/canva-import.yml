@@ -1,0 +1,53 @@
+# Darin studio — brings finished Canva designs into this repo so the studio worker can add them to products.
+# The studio worker drops a small request file in img/canva-queue/<name>.json:
+#   {"url": "https://export-download.canva.com/...", "out": "canva_<designId>_<unix time>.jpg"}
+# This job downloads only from Canva's export host, checks it is a real image, saves it as img/<out>
+# and removes the request file. Nothing else in the repo is touched.
+name: Canva import
+on:
+  push:
+    branches: [main]
+    paths: ['img/canva-queue/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: canva-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            img/canva-queue
+            .github
+          sparse-checkout-cone-mode: true
+      - name: Download queued designs
+        run: |
+          set -u
+          shopt -s nullglob
+          n=0
+          for q in img/canva-queue/*.json; do
+            url=$(jq -r '.url // ""' "$q"); out=$(jq -r '.out // ""' "$q")
+            if [[ ! "$url" =~ ^https://export-download\.canva\.com/ ]]; then echo "skip $q: not a Canva export link"; git rm -q "$q"; continue; fi
+            if [[ ! "$out" =~ ^canva_[A-Za-z0-9_-]{6,40}_[0-9]{9,14}\.(jpg|png)$ ]]; then echo "skip $q: bad name"; git rm -q "$q"; continue; fi
+            tmp=$(mktemp)
+            if curl -fsSL --max-time 120 --max-filesize 25000000 -o "$tmp" "$url"; then
+              mime=$(file -b --mime-type "$tmp")
+              if [[ "$mime" == image/jpeg || "$mime" == image/png ]]; then mv "$tmp" "img/$out"; git add -f "img/$out"; n=$((n+1)); echo "saved img/$out ($mime)";
+              else echo "skip $q: not an image ($mime)"; rm -f "$tmp"; fi
+            else echo "skip $q: download failed (link expired?)"; rm -f "$tmp"; fi
+            git rm -q "$q"
+          done
+          echo "imported=$n"
+      - name: Commit
+        run: |
+          git config user.name "Darin Studio"
+          git config user.email "studio@darin.sa"
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -q -m "تصاميم Canva للاستديو"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          exit 1
