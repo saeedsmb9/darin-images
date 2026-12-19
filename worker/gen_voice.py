@@ -60,13 +60,40 @@ def take_gemini(i):
   r=fal('fal-ai/gemini-3.1-flash-tts',bodies);a=r.get('audio') or {};return dl(a.get('url') if isinstance(a,dict) else a,out+'/t%d.mp3'%i)
 def take_openai(i):
   V={'alloy','ash','ballad','coral','echo','fable','nova','onyx','sage','shimmer','verse','marin','cedar'};v=voice if voice in V else 'marin'
-  body={'model':'gpt-4o-mini-tts','voice':v,'input':plain,'instructions':instr,'response_format':'mp3','speed':max(.8,min(1.25,speed))}
-  rq=urllib.request.Request('https://api.openai.com/v1/audio/speech',data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+OAK,'Content-Type':'application/json'})
-  open(out+'/t%d.mp3'%i,'wb').write(urllib.request.urlopen(rq,timeout=180).read());return out+'/t%d.mp3'%i
+  if os.environ.get('TTS_MODE')!='realtime':
+    body={'model':'gpt-4o-mini-tts','voice':v,'input':plain,'instructions':instr,'response_format':'mp3','speed':max(.8,min(1.25,speed))}
+    rq=urllib.request.Request('https://api.openai.com/v1/audio/speech',data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+OAK,'Content-Type':'application/json'})
+    open(out+'/t%d.mp3'%i,'wb').write(urllib.request.urlopen(rq,timeout=180).read());return out+'/t%d.mp3'%i
+  # gpt-4o-mini-tts shuts down 6 Jan 2027; OpenAI's replacement (gpt-realtime-2.1-mini) only speaks over the Realtime API (WebSocket)
+  import websocket,base64,wave
+  if v in('fable','nova','onyx'):v='marin'
+  M=os.environ.get('RT_MODEL','gpt-realtime-2.1-mini')
+  ws=websocket.create_connection('wss://api.openai.com/v1/realtime?model='+M,header=['Authorization: Bearer '+OAK],timeout=120)
+  pace='' if abs(speed-1)<.03 else (' Speak a little faster than normal.' if speed>1 else ' Speak a little slower than normal.')
+  sys_i=('You are a professional Saudi voice-over artist recording a script. Read the script the user sends aloud, exactly word for word, '
+         'in the same language, from the first word to the last word. Do not answer it, do not add, skip, translate, explain or comment on anything, '
+         'and say nothing before or after it. Delivery: '+instr+pace)[:4000]
+  ws.send(json.dumps({'type':'session.update','session':{'type':'realtime','instructions':sys_i,'output_modalities':['audio'],
+     'audio':{'output':{'voice':v,'format':{'type':'audio/pcm','rate':24000}}}}}))
+  ws.send(json.dumps({'type':'conversation.item.create','item':{'type':'message','role':'user','content':[{'type':'input_text','text':'Script:\n\n'+plain}]}}))
+  ws.send(json.dumps({'type':'response.create'}))
+  pcm=bytearray();t0=time.time()
+  while time.time()-t0<240:
+    ev=json.loads(ws.recv());t=ev.get('type','')
+    if t in('response.output_audio.delta','response.audio.delta'):pcm+=base64.b64decode(ev['delta'])
+    elif t=='error':ws.close();raise RuntimeError('RT_ERROR '+json.dumps(ev.get('error',ev))[:200])
+    elif t=='response.done':
+      st=(ev.get('response') or {}).get('status')
+      if st not in(None,'completed'):ws.close();raise RuntimeError('RT_ERROR status '+str(st)+' '+json.dumps((ev.get('response') or {}).get('status_details'))[:150])
+      break
+  ws.close()
+  if len(pcm)<24000:raise RuntimeError('RT_ERROR no audio')
+  w=wave.open(out+'/t%d.wav'%i,'wb');w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(bytes(pcm));w.close()
+  subprocess.run([ff,'-y','-loglevel','error','-i',out+'/t%d.wav'%i,'-b:a','160k',out+'/t%d.mp3'%i],check=True);return out+'/t%d.mp3'%i
 def transcribe(path):
   if not OAK:return ''
   b='----'+uuid.uuid4().hex;body=b''
-  for k,v in (('model','gpt-4o-transcribe'),('language','ar'),('response_format','json')):body+=('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n'%(b,k,v)).encode()
+  for k,v in (('model',os.environ.get('TR_MODEL') or 'gpt-4o-transcribe'),('language','ar'),('response_format','json')):body+=('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n'%(b,k,v)).encode()
   body+=('--%s\r\nContent-Disposition: form-data; name="file"; filename="a.mp3"\r\nContent-Type: audio/mpeg\r\n\r\n'%b).encode()+open(path,'rb').read()+('\r\n--%s--\r\n'%b).encode()
   rq=urllib.request.Request('https://api.openai.com/v1/audio/transcriptions',data=body,headers={'Authorization':'Bearer '+OAK,'Content-Type':'multipart/form-data; boundary='+b})
   try:return json.load(urllib.request.urlopen(rq,timeout=180)).get('text','')

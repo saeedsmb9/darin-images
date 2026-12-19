@@ -26,6 +26,12 @@
    - حدّث المهمة: status=done, photoId=<id>, doneAt=الآن, error="". لا تضف لها pubjobs.
    - احسب هذه المهام في سجل التشغيل: canvaDone و canvaErrors.
 
+مهام تجربة النماذج (تنطبق على أي مهمة aijobs فيها هذه الحقول، بكل أنواعها):
+   - إذا المهمة فيها حقل model غير فارغ: أضف IMG_MODEL=<model> قبل أمر gen.py أو gen_scene.py أو gen_shot.py لها.
+   - إذا فيها ttsMode: أضف TTS_MODE=<ttsMode> (و RT_MODEL=<rtModel> إذا موجود) قبل أمر gen_voice.py، وإذا ttsMode="realtime" ثبّت قبلها: pip install --break-system-packages -q websocket-client. وإذا فيها trModel أضف TR_MODEL=<trModel>.
+   - إذا test=true: نفّذ التوليد وارفع الناتج (Artifact publish مع asset=true) كالمعتاد، لكن لا تعدّل أي منتج أبدًا (تخطَّ خطوة تحديث المنتج) ولا تضف pubjobs. حدّث المهمة فقط: status=done, finishedAt=الآن, resultIds=[...]، ولمهام الصور usage=<النص اللي بعد OK>، ولمهام الصوت نفس حقول ز٣ (durationSec, usedEngine, score, transcript) مع errors=<حقل errors من report.json>. إذا فشلت: status=error و error=أول 300 حرف من رسالة الخطأ كما طبعها السكربت بدون ترجمة (بدون أي مفتاح).
+   - مهام status="hold" لا تلمسها.
+
 1) المهام العالقة أولًا: اقرأ ArtifactData action=query, collection=aijobs, query.where=[["status","==","running"]], limit 50. أي مهمة startedAt فيها أقدم من 40 دقيقة عن الآن (تشغيل سابق انقطع قبل ما يكملها): إذا retries فيها أقل من 1 (أو غير موجود) حدّثها status="pending", retries=1 (if_version من القراءة) عشان تنعالج الحين؛ وإذا retries=1 أو أكثر حدّثها status="error", error="توقف التشغيل مرتين قبل ما تكمل الصورة. اضغط «أعد المحاولة»", finishedAt=الآن. لا تلمس مهمة running بدأت قبل أقل من 40 دقيقة (تشغيل ثاني شغّال عليها).
    ثم اقرأ المهام: ArtifactData action=query, collection=aijobs, query.where=[["status","==","pending"]], limit 20. إذا ما فيه مهام، انتقل مباشرة للخطوة 5.
    مهم: لا تنهي التشغيل وفيه مهمة حدّثتها running بدون ما توصلها done أو error. إذا قرّب وقتك يخلص أو صار خطأ ما تقدر تكمل بعده، رجّع كل مهمة ما خلصت إلى status="pending" قبل ما تنهي.

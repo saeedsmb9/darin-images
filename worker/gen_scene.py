@@ -47,7 +47,7 @@ key=open(os.environ.get('OAK',os.path.expanduser('~/oak'))).read().strip()
 b='----'+uuid.uuid4().hex;parts=[]
 def f(n,v):parts.append(('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n'%(b,n,v)).encode())
 def fl(n,fn):parts.append(('--%s\r\nContent-Disposition: form-data; name="%s"; filename="%s"\r\nContent-Type: image/png\r\n\r\n'%(b,n,os.path.basename(fn))).encode()+open(fn,'rb').read()+b'\r\n')
-f('model','gpt-image-2');f('prompt',P);f('size',size);f('quality',Q);fl('image',out+'/in.png');fl('mask',out+'/mask.png')
+f('model',os.environ.get('IMG_MODEL') or 'gpt-image-2');f('prompt',P);f('size',size);f('quality',Q);fl('image',out+'/in.png');fl('mask',out+'/mask.png')
 req=urllib.request.Request('https://api.openai.com/v1/images/edits',data=b''.join(parts)+('--%s--\r\n'%b).encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'multipart/form-data; boundary='+b})
 try:r=json.load(urllib.request.urlopen(req,timeout=500))
 except urllib.error.HTTPError as e:print('OPENAI_ERROR',e.code,e.read()[:300]);sys.exit(2)

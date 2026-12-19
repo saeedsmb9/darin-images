@@ -15,7 +15,7 @@ def png(path):
 def call(fid):
   b='----'+uuid.uuid4().hex;parts=[]
   def f(n,v):parts.append(('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n'%(b,n,v)).encode())
-  f('model','gpt-image-2');f('prompt',P);f('size',size);f('quality',Q)
+  f('model',os.environ.get('IMG_MODEL') or 'gpt-image-2');f('prompt',P);f('size',size);f('quality',Q)
   if fid:f('input_fidelity','high')
   for i,r in enumerate(refs[:6]):parts.append(('--%s\r\nContent-Disposition: form-data; name="image[]"; filename="ref%d.png"\r\nContent-Type: image/png\r\n\r\n'%(b,i)).encode()+png(r)+b'\r\n')
   rq=urllib.request.Request('https://api.openai.com/v1/images/edits',data=b''.join(parts)+('--%s--\r\n'%b).encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'multipart/form-data; boundary='+b})
