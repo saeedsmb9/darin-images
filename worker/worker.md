@@ -32,6 +32,11 @@
    - إذا test=true: نفّذ التوليد وارفع الناتج (Artifact publish مع asset=true) كالمعتاد، لكن لا تعدّل أي منتج أبدًا (تخطَّ خطوة تحديث المنتج) ولا تضف pubjobs. حدّث المهمة فقط: status=done, finishedAt=الآن, resultIds=[...]، ولمهام الصور usage=<النص اللي بعد OK>، ولمهام الصوت نفس حقول ز٣ (durationSec, usedEngine, score, transcript) مع errors=<حقل errors من report.json>. إذا فشلت: status=error و error=أول 300 حرف من رسالة الخطأ كما طبعها السكربت بدون ترجمة (بدون أي مفتاح).
    - مهام status="hold" لا تلمسها.
 
+مهام قص الخلفية التجريبية (mode="cut"، دائمًا test=true) — لا تعدّل أي منتج ولا تحتاج مفتاح OpenAI:
+   - اقرأ مفتاح fal واحفظه في falk بنفس الحماية (مثل د٦). نزّل الصورة (photoId) من الاستديو.
+   - شغّل: FALK=<مسار falk> python3 -I gen_cut.py <الصورة> <مجلد> "<حقل models من المهمة كما هو>". ينتج cut_<n>.png و mask_<n>.png و cut.json.
+   - ارفع كل ملفات png الناتجة في استدعاء واحد (Artifact publish مع asset=true، file_paths بأسماء مختلفة). حدّث المهمة: status=done, finishedAt=الآن, results=[{model, ok, error, cut:<id cut_n.png>, mask:<id mask_n.png>}] بنفس ترتيب cut.json. إذا فشل السكربت كله: status=error, error=أول 300 حرف من الخطأ.
+
 1) المهام العالقة أولًا: اقرأ ArtifactData action=query, collection=aijobs, query.where=[["status","==","running"]], limit 50. أي مهمة startedAt فيها أقدم من 40 دقيقة عن الآن (تشغيل سابق انقطع قبل ما يكملها): إذا retries فيها أقل من 1 (أو غير موجود) حدّثها status="pending", retries=1 (if_version من القراءة) عشان تنعالج الحين؛ وإذا retries=1 أو أكثر حدّثها status="error", error="توقف التشغيل مرتين قبل ما تكمل الصورة. اضغط «أعد المحاولة»", finishedAt=الآن. لا تلمس مهمة running بدأت قبل أقل من 40 دقيقة (تشغيل ثاني شغّال عليها).
    ثم اقرأ المهام: ArtifactData action=query, collection=aijobs, query.where=[["status","==","pending"]], limit 20. إذا ما فيه مهام، انتقل مباشرة للخطوة 5.
    مهم: لا تنهي التشغيل وفيه مهمة حدّثتها running بدون ما توصلها done أو error. إذا قرّب وقتك يخلص أو صار خطأ ما تقدر تكمل بعده، رجّع كل مهمة ما خلصت إلى status="pending" قبل ما تنهي.
